@@ -63,8 +63,9 @@ Then write the report strictly in {language} (if Tamil, write in Tamil script; i
 Message: {message_text if message_text else 'See attached screenshot.'}"""
 
                 user_content = [{"type": "text", "text": prompt}]
-                model_name = "llama-3.3-70b-versatile"
-
+                                # Automatically pick an active vision or text model available on your Groq account
+                available_models = [m.id for m in client.models.list().data]
+                
                 if uploaded_img:
                     img = Image.open(uploaded_img).convert("RGB")
                     st.image(img, caption="Uploaded Screenshot", width=280)
@@ -72,7 +73,13 @@ Message: {message_text if message_text else 'See attached screenshot.'}"""
                     img.save(buf, format="JPEG")
                     b64_img = base64.b64encode(buf.getvalue()).decode()
                     user_content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"}})
-                    model_name = "meta-llama/llama-4-scout-17b-16e-instruct"
+                    
+                    vision_models = [m for m in available_models if "vision" in m or "scout" in m or "maverick" in m]
+                    model_name = vision_models[0] if vision_models else available_models[0]
+                else:
+                    text_models = [m for m in available_models if ("llama" in m or "qwen" in m or "gemma" in m) and "whisper" not in m and "guard" not in m]
+                    model_name = text_models[0] if text_models else available_models[0]
+
 
                 try:
                     res = client.chat.completions.create(
