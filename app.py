@@ -49,23 +49,26 @@ with col2:
             st.warning("Please paste a suspicious message or upload a screenshot first.")
         else:
             with st.spinner("Analyzing threat patterns..."):
-                current_date = datetime.now().strftime("%B %d, %Y")
+                                current_date = datetime.now().strftime("%B %d, %Y")
                 prompt = f"""You are 'ScamShield', an expert cyber-safety AI for Indian families. Today is {current_date}.
-First line MUST be strictly:
-SCORE: [number 0 to 100]
+Analyze the message or screenshot below and write the report strictly in {language} (if Tamil, write in Tamil script; if Hindi, write in Devanagari script; if English, use simple Indian English).
 
-Then write the report strictly in {language} (if Tamil, write in Tamil script; if Hindi, write in Devanagari script; if English, use simple Indian English):
+Scoring Rules:
+- If the message has fake urgency (power cut, account blocked), a suspicious link, a lottery/prize offer, or asks for OTP/PIN/Aadhaar/money -> set SCORE between 85 and 98.
+- If the message is a normal personal text from family/friends with no links, threats, or money/OTP requests -> set SCORE between 5 and 15.
+
+Output strictly in this format (do NOT put bold ** around SCORE):
+SCORE: [number 0 to 100]
 ### Key Findings:
-- 2 clear bullet points explaining why this is safe OR what scam tricks are present.
+- 2 clear bullet points explaining why this is dangerous OR why it is safe.
 ### Next Steps:
-- 2 calm instructions (advise calling 1930 Cyber Crime Helpline if suspicious/scam).
+- 2 calm instructions (if SCORE is 50 or higher, advise not clicking links and calling 1930 Cyber Crime Helpline; if SCORE is under 30, say no action is needed).
 
 Message: {message_text if message_text else 'See attached screenshot.'}"""
 
                 user_content = [{"type": "text", "text": prompt}]
-                                # Automatically pick an active vision or text model available on your Groq account
                 available_models = [m.id for m in client.models.list().data]
-                
+
                 if uploaded_img:
                     img = Image.open(uploaded_img).convert("RGB")
                     st.image(img, caption="Uploaded Screenshot", width=280)
@@ -73,24 +76,27 @@ Message: {message_text if message_text else 'See attached screenshot.'}"""
                     img.save(buf, format="JPEG")
                     b64_img = base64.b64encode(buf.getvalue()).decode()
                     user_content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"}})
-                    
                     vision_models = [m for m in available_models if "vision" in m or "scout" in m or "maverick" in m]
                     model_name = vision_models[0] if vision_models else available_models[0]
                 else:
-                    text_models = [m for m in available_models if ("llama" in m or "qwen" in m or "gemma" in m) and "whisper" not in m and "guard" not in m]
+                    text_models = [m for m in available_models if ("llama-3.3" in m or "llama-3.1" in m or "qwen" in m or "llama" in m) and "whisper" not in m and "guard" not in m and "8b" not in m]
+                    if not text_models:
+                        text_models = [m for m in available_models if ("llama" in m or "qwen" in m or "gemma" in m) and "whisper" not in m and "guard" not in m]
                     model_name = text_models[0] if text_models else available_models[0]
-
 
                 try:
                     res = client.chat.completions.create(
                         model=model_name,
                         messages=[{"role": "user", "content": user_content}],
-                        max_tokens=400
+                        max_tokens=450,
+                        temperature=0.1
                     )
                     raw = res.choices[0].message.content
-                    match = re.search(r"SCORE:\s*(\d+)", raw)
+
+                    # Bulletproof regex: matches SCORE: 95 even if wrapped in **bold** or spaces!
+                    match = re.search(r"SCORE\*{0,2}\s*:\s*\*{0,2}\s*(\d+)", raw, re.IGNORECASE)
                     score = int(match.group(1)) if match else 50
-                    report = re.sub(r"SCORE:\s*\d+\s*", "", raw).strip()
+                    report = re.sub(r"\*{0,2}SCORE\*{0,2}\s*:\s*\*{0,2}\s*\d+\*{0,2}\s*", "", raw, flags=re.IGNORECASE).strip()
 
                     if score >= 70:
                         bg, border, col, label = "#fef2f2", "#fca5a5", "#991b1b", "HIGH-RISK SCAM"
@@ -107,6 +113,7 @@ Message: {message_text if message_text else 'See attached screenshot.'}"""
                     """, unsafe_allow_html=True)
 
                     st.markdown(report)
+
 
                     clean_speech = re.sub(r'[#*•-]', '', f"Threat score {score} percent. {report}").strip()
                     lang_map = {"English": ("en", "co.in"), "Tamil": ("ta", "com"), "Hindi": ("hi", "com")}
