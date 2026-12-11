@@ -11,7 +11,7 @@ st.set_page_config(page_title="ScamShield AI", layout="wide")
 
 # Connect to Groq's Free API using Streamlit Secrets
 client = OpenAI(
-    base_url="https://groq.com"
+    base_url="https://groq.com",
     api_key=st.secrets["GROQ_API_KEY"]
 )
 
