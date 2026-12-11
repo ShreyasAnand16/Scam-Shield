@@ -2,3 +2,4 @@ streamlit
 groq
 gTTS
 pillow
+rapidocr-onnxruntime
