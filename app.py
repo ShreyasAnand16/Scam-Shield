@@ -7,9 +7,9 @@ from groq import Groq
 from gtts import gTTS
 from PIL import Image
 
-st.set_page_config(page_title="ScamShield AI", layout="wide")
+st.set_page_config(page_title="ScamShield AI", page_icon="🛡️", layout="wide")
 
-# Connect to Groq's Free API using Streamlit Secrets
+# Connect to Groq API using Streamlit Secrets
 client = Groq(api_key=st.secrets["GROQ_API_KEY"])
 
 # Header Banner
@@ -49,7 +49,7 @@ with col2:
             st.warning("Please paste a suspicious message or upload a screenshot first.")
         else:
             with st.spinner("Analyzing threat patterns..."):
-                                current_date = datetime.now().strftime("%B %d, %Y")
+                current_date = datetime.now().strftime("%B %d, %Y")
                 prompt = f"""You are 'ScamShield', an expert cyber-safety AI for Indian families. Today is {current_date}.
 Analyze the message or screenshot below and write the report strictly in {language} (if Tamil, write in Tamil script; if Hindi, write in Devanagari script; if English, use simple Indian English).
 
@@ -93,7 +93,7 @@ Message: {message_text if message_text else 'See attached screenshot.'}"""
                     )
                     raw = res.choices[0].message.content
 
-                    # Bulletproof regex: matches SCORE: 95 even if wrapped in **bold** or spaces!
+                    # Bulletproof regex: matches SCORE: 95 even if wrapped in **bold** or spaces
                     match = re.search(r"SCORE\*{0,2}\s*:\s*\*{0,2}\s*(\d+)", raw, re.IGNORECASE)
                     score = int(match.group(1)) if match else 50
                     report = re.sub(r"\*{0,2}SCORE\*{0,2}\s*:\s*\*{0,2}\s*\d+\*{0,2}\s*", "", raw, flags=re.IGNORECASE).strip()
@@ -114,7 +114,6 @@ Message: {message_text if message_text else 'See attached screenshot.'}"""
 
                     st.markdown(report)
 
-
                     clean_speech = re.sub(r'[#*•-]', '', f"Threat score {score} percent. {report}").strip()
                     lang_map = {"English": ("en", "co.in"), "Tamil": ("ta", "com"), "Hindi": ("hi", "com")}
                     t_lang, t_tld = lang_map[language]
@@ -125,4 +124,4 @@ Message: {message_text if message_text else 'See attached screenshot.'}"""
                 except Exception as e:
                     st.error(f"Error analyzing message: {e}")
 
-    st.info("**Victim of Cyber Fraud?** Act within the Golden Hour — call India's National Cyber Crime Helpline at **1930** or report at **cybercrime.gov.in**.")
+    st.info("🚨 **Victim of Cyber Fraud?** Act within the Golden Hour — call India's National Cyber Crime Helpline at **1930** or report at **cybercrime.gov.in**.")
