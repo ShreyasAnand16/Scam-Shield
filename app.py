@@ -7,7 +7,7 @@ from gtts import gTTS
 from PIL import Image
 import pytesseract
 
-st.set_page_config(page_title="ScamShield AI", page_icon="🛡️", layout="wide")
+st.set_page_config(page_title="ScamShield AI", layout="wide")
 
 # Initialize Groq client
 client = Groq(api_key=st.secrets["GROQ_API_KEY"])
@@ -122,4 +122,4 @@ Message: {combined_message}"""
                 except Exception as e:
                     st.error(f"Error analyzing message: {e}")
 
-    st.info("🚨 **Victim of Cyber Fraud?** Act within the Golden Hour — call India's National Cyber Crime Helpline at **1930** or report at **cybercrime.gov.in**.")
+    st.info("**Victim of Cyber Fraud?** Act within the Golden Hour — call India's National Cyber Crime Helpline at **1930** or report at **cybercrime.gov.in**.")
