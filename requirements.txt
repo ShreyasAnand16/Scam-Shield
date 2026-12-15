@@ -2,5 +2,4 @@ streamlit
 groq
 gTTS
 pillow
-opencv-python-headless
-rapidocr-onnxruntime
+pytesseract
