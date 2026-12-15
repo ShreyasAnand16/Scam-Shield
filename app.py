@@ -1,23 +1,16 @@
 import re
-import numpy as np
 from io import BytesIO
 from datetime import datetime
 import streamlit as st
 from groq import Groq
 from gtts import gTTS
 from PIL import Image
-from rapidocr_onnxruntime import RapidOCR
+import pytesseract
 
-st.set_page_config(page_title="ScamShield AI", layout="wide")
+st.set_page_config(page_title="ScamShield AI", page_icon="🛡️", layout="wide")
 
-# Initialize Groq client & lightweight OCR reader
+# Initialize Groq client
 client = Groq(api_key=st.secrets["GROQ_API_KEY"])
-
-@st.cache_resource
-def load_ocr():
-    return RapidOCR()
-
-ocr_engine = load_ocr()
 
 # Header Banner
 st.markdown("""
@@ -28,7 +21,7 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-col1, col2 = st.columns([5, 7], gap="large")
+col1, col2 = st.columns([1, 1.3], gap="large")
 
 with col1:
     st.subheader("1. Submit Message or Screenshot")
@@ -56,9 +49,7 @@ with col2:
         if uploaded_img:
             img = Image.open(uploaded_img).convert("RGB")
             st.image(img, caption="Uploaded Screenshot", width=280)
-            result, _ = ocr_engine(np.array(img))
-            if result:
-                extracted_text = " ".join([line[1] for line in result])
+            extracted_text = pytesseract.image_to_string(img).strip()
 
         combined_message = f"{message_text or ''} {extracted_text}".strip()
 
@@ -131,4 +122,4 @@ Message: {combined_message}"""
                 except Exception as e:
                     st.error(f"Error analyzing message: {e}")
 
-    st.info("**Victim of Cyber Fraud?** Act within the Golden Hour — call India's National Cyber Crime Helpline at **1930** or report at **cybercrime.gov.in**.")
+    st.info("🚨 **Victim of Cyber Fraud?** Act within the Golden Hour — call India's National Cyber Crime Helpline at **1930** or report at **cybercrime.gov.in**.")
