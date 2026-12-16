@@ -51,8 +51,8 @@ Message: {message_text}"""
     return res.choices[0].message.content.strip()
 
 def send_whatsapp_reply(to_number: str, text: str):
-    meta_token = os.environ.get("META_ACCESS_TOKEN")
-    phone_number_id = os.environ.get("META_PHONE_NUMBER_ID")
+    meta_token = os.environ.get("META_ACCESS_TOKEN", "").strip()
+    phone_number_id = os.environ.get("META_PHONE_NUMBER_ID", "").strip()
     url = f"https://facebook.com{phone_number_id}/messages"
     headers = {
         "Authorization": f"Bearer {meta_token}",
@@ -64,7 +64,8 @@ def send_whatsapp_reply(to_number: str, text: str):
         "type": "text",
         "text": {"body": text}
     }
-    requests.post(url, headers=headers, json=payload)
+    r = requests.post(url, headers=headers, json=payload)
+    print("META API STATUS:", r.status_code, r.text, flush=True)
 
 @app.get("/")
 def home():
@@ -83,6 +84,7 @@ async def verify_webhook(
 @app.post("/webhook")
 async def receive_message(request: Request):
     data = await request.json()
+    print("INCOMING WEBHOOK DATA:", data, flush=True)
     try:
         entry = data["entry"][0]["changes"][0]["value"]
         if "messages" in entry:
@@ -93,6 +95,6 @@ async def receive_message(request: Request):
                 report = analyze_scam(user_text)
                 reply = f"ScamShield AI Security Report\n\n{report}\n\nEmergency Cyber Helpline: 1930"
                 send_whatsapp_reply(sender, reply)
-    except Exception:
-        pass
+    except Exception as e:
+        print("WEBHOOK ERROR:", str(e), flush=True)
     return {"status": "ok"}
