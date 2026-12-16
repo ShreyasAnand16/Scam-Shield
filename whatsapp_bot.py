@@ -1,33 +1,35 @@
 import os
-import re
-from io import BytesIO
 from datetime import datetime
 import requests
-from PIL import Image
-import pytesseract
 from groq import Groq
-from fastapi import FastAPI, Form
-from fastapi.responses import Response
+from fastapi import FastAPI, Request, Query
+from fastapi.responses import PlainTextResponse
 
 app = FastAPI()
-client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
+
+VERIFY_TOKEN = "scamshield_verify_2026"
 
 def analyze_scam(message_text: str) -> str:
+    api_key = os.environ.get("GROQ_API_KEY")
+    if not api_key:
+        return "ERROR: GROQ_API_KEY is missing in Render Environment Variables."
+
+    client = Groq(api_key=api_key)
     current_date = datetime.now().strftime("%B %d, %Y")
     prompt = f"""You are 'ScamShield AI', a WhatsApp cyber-safety assistant for Indian families. Today is {current_date}.
-Analyze the forwarded message below. Keep the reply short, clear, and WhatsApp-friendly (under 120 words).
+Analyze the forwarded message below. Keep the reply concise and plain text only (under 120 words, no emojis or special symbols).
 
 Scoring Rules:
 - Fake urgency, suspicious links, lottery/prize offers, or requests for OTP/PIN/Aadhaar/money -> SCORE 85 to 98.
-- Normal personal text from family/friends -> SCORE 5 to 15.
+- Normal personal message from family/friends -> SCORE 5 to 15.
 
 Output strictly in this format:
 VERDICT: [HIGH-RISK SCAM / SUSPICIOUS / SAFE] ([SCORE]%)
 KEY FINDINGS:
-• [1 short bullet on why it is dangerous or safe]
-• [1 short bullet on the red flag or verification check]
+1. [1 short sentence on why it is dangerous or safe]
+2. [1 short sentence on the red flag or verification check]
 NEXT STEPS:
-• [1 short calm instruction; mention calling 1930 Cyber Crime Helpline if high-risk/suspicious]
+1. [1 short calm instruction; mention calling 1930 Cyber Crime Helpline if high-risk/suspicious]
 
 Message: {message_text}"""
 
@@ -48,31 +50,49 @@ Message: {message_text}"""
     )
     return res.choices[0].message.content.strip()
 
-@app.post("/whatsapp")
-async def whatsapp_webhook(
-    Body: str = Form(""),
-    NumMedia: int = Form(0),
-    MediaUrl0: str = Form(None)
+def send_whatsapp_reply(to_number: str, text: str):
+    meta_token = os.environ.get("META_ACCESS_TOKEN")
+    phone_number_id = os.environ.get("META_PHONE_NUMBER_ID")
+    url = f"https://facebook.com{phone_number_id}/messages"
+    headers = {
+        "Authorization": f"Bearer {meta_token}",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "messaging_product": "whatsapp",
+        "to": to_number,
+        "type": "text",
+        "text": {"body": text}
+    }
+    requests.post(url, headers=headers, json=payload)
+
+@app.get("/")
+def home():
+    return {"status": "ScamShield Meta WhatsApp Bot is live!"}
+
+@app.get("/webhook")
+async def verify_webhook(
+    hub_mode: str = Query(None, alias="hub.mode"),
+    hub_verify_token: str = Query(None, alias="hub.verify_token"),
+    hub_challenge: str = Query(None, alias="hub.challenge")
 ):
-    extracted_text = ""
-    if NumMedia > 0 and MediaUrl0:
-        try:
-            img_data = requests.get(MediaUrl0).content
-            img = Image.open(BytesIO(img_data)).convert("RGB")
-            extracted_text = pytesseract.image_to_string(img).strip()
-        except Exception:
-            extracted_text = ""
+    if hub_mode == "subscribe" and hub_verify_token == VERIFY_TOKEN:
+        return PlainTextResponse(content=hub_challenge, status_code=200)
+    return PlainTextResponse(content="Verification failed", status_code=403)
 
-    combined = f"{Body} {extracted_text}".strip()
-    if not combined:
-        reply_text = "*ScamShield AI*: Forward any suspicious SMS, WhatsApp text, or screenshot here to check if it is a scam!"
-    else:
-        ai_report = analyze_scam(combined)
-        reply_text = f"*ScamShield AI Security Report*\n\n{ai_report}\n\n_Emergency Cyber Helpline: 1930_"
-
-    # Return TwiML XML response so WhatsApp delivers the reply immediately
-    xml_response = f"""<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-    <Message>{reply_text}</Message>
-</Response>"""
-    return Response(content=xml_response, media_type="application/xml")
+@app.post("/webhook")
+async def receive_message(request: Request):
+    data = await request.json()
+    try:
+        entry = data["entry"][0]["changes"][0]["value"]
+        if "messages" in entry:
+            msg = entry["messages"][0]
+            sender = msg["from"]
+            if msg["type"] == "text":
+                user_text = msg["text"]["body"]
+                report = analyze_scam(user_text)
+                reply = f"ScamShield AI Security Report\n\n{report}\n\nEmergency Cyber Helpline: 1930"
+                send_whatsapp_reply(sender, reply)
+    except Exception:
+        pass
+    return {"status": "ok"}
