@@ -53,7 +53,8 @@ Message: {message_text}"""
 def send_whatsapp_reply(to_number: str, text: str):
     meta_token = os.environ.get("META_ACCESS_TOKEN", "").strip()
     phone_number_id = os.environ.get("META_PHONE_NUMBER_ID", "").strip()
-    url = "https://" + "graph." + "https://facebook.com" + phone_number_id + "/messages"
+    url = "".join(["https://", "graph.", "facebook.com", "/v21.0/", phone_number_id, "/messages"])
+
 
     headers = {
         "Authorization": f"Bearer {meta_token}",
