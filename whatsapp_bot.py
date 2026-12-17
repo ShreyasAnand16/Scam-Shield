@@ -1,4 +1,5 @@
 import os
+import time
 from datetime import datetime
 import requests
 from fastapi import FastAPI, Request, HTTPException
@@ -9,6 +10,9 @@ app = FastAPI(title="ScamShield AI WhatsApp Webhook")
 
 VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN", "scamshield_verify_2026")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+
+# Temporary in-memory cache holding forwarded messages until the user taps a language button (auto-expires in 5 mins)
+pending_messages = {}
 
 # pick the best available chat model dynamically
 def get_best_model(groq_client):
@@ -28,13 +32,14 @@ def get_best_model(groq_client):
         pass
     return "llama-3.3-70b-versatile"
 
-def analyze_scam_text(user_text: str) -> str:
+def analyze_scam_text(user_text: str, target_lang: str = "English") -> str:
     client = Groq(api_key=os.getenv("GROQ_API_KEY", GROQ_API_KEY))
     model_name = get_best_model(client)
     current_date = datetime.now().strftime("%B %d, %Y")
 
     prompt = f"""You are ScamShield AI, a cyber-safety assistant for Indian families on WhatsApp.
-Today's date is {current_date}. Do not use any emojis anywhere in your response.
+Today's date is {current_date}.
+Respond strictly in {target_lang}. Do not use any emojis anywhere in your response.
 
 CALIBRATION RULES (ZERO FALSE ALARMS ON OFFICIAL BANK ALERTS):
 - SAFE (5% - 25%): Official bank/utility alerts telling users to open the OFFICIAL mobile app directly (e.g., SBI YONO, HDFC MobileBanking) or visit a branch WITHOUT any clickable external URL or 10-digit personal mobile number, plus normal family texts.
@@ -48,25 +53,57 @@ Forwarded message:
 
 Reply in this exact structure:
 *ScamShield AI Report*
-*Verdict:* <SAFE / SUSPICIOUS / HIGH-RISK SCAM> (<0-100>%)
+*Verdict:* <SAFE / SUSPICIOUS / HIGH-RISK SCAM in {target_lang}> (<0-100>%)
 
 *Why:*
-- <Reason 1>
-- <Reason 2>
+- <Reason 1 in {target_lang}>
+- <Reason 2 in {target_lang}>
 
 *What to do:*
-- <Clear next step — if score >= 70, include: Call 1930 National Cyber Crime Helpline immediately or report at cybercrime.gov.in>
+- <Clear next step in {target_lang} — if score >= 70, include: Call 1930 National Cyber Crime Helpline immediately or report at cybercrime.gov.in>
 """
 
     completion = client.chat.completions.create(
         model=model_name,
         messages=[{"role": "user", "content": prompt}],
         temperature=0.1,
-        max_tokens=350
+        max_tokens=380
     )
     return completion.choices[0].message.content.strip()
 
-# send the generated report back to the user via Meta's Graph API
+# send 3 interactive reply buttons so the user can choose their language in 1 tap
+def send_language_buttons(recipient_number: str):
+    access_token = os.getenv("META_ACCESS_TOKEN", "").strip()
+    phone_number_id = os.getenv("META_PHONE_NUMBER_ID", "").strip()
+
+    url = "".join(["https://", "graph.", "facebook.com", "/v21.0/", phone_number_id, "/messages"])
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "messaging_product": "whatsapp",
+        "to": recipient_number,
+        "type": "interactive",
+        "interactive": {
+            "type": "button",
+            "body": {
+                "text": "ScamShield AI: Choose your preferred language for the security report:"
+            },
+            "action": {
+                "buttons": [
+                    {"type": "reply", "reply": {"id": "lang_English", "title": "English"}},
+                    {"type": "reply", "reply": {"id": "lang_Tamil", "title": "தமிழ் (Tamil)"}},
+                    {"type": "reply", "reply": {"id": "lang_Hindi", "title": "हिंदी (Hindi)"}}
+                ]
+            }
+        }
+    }
+
+    response = requests.post(url, headers=headers, json=payload, timeout=15)
+    print(f"META BUTTONS STATUS: {response.status_code} {response.text}")
+
+# send the final text report back to the user via Meta's Graph API
 def send_whatsapp_reply(recipient_number: str, reply_text: str):
     access_token = os.getenv("META_ACCESS_TOKEN", "").strip()
     phone_number_id = os.getenv("META_PHONE_NUMBER_ID", "").strip()
@@ -102,13 +139,19 @@ async def verify_webhook(request: Request):
         return PlainTextResponse(content=challenge, status_code=200)
     raise HTTPException(status_code=403, detail="Verification token mismatch")
 
-# receive incoming WhatsApp messages and reply automatically
+# receive incoming WhatsApp messages and interactive button taps
 @app.post("/webhook")
 async def receive_whatsapp_message(request: Request):
     data = await request.json()
     print("INCOMING WEBHOOK DATA:", data)
 
     try:
+        # clean up any expired sessions older than 5 minutes (300 seconds)
+        now = time.time()
+        expired = [k for k, v in pending_messages.items() if now - v["ts"] > 300]
+        for k in expired:
+            pending_messages.pop(k, None)
+
         for entry in data.get("entry", []):
             for change in entry.get("changes", []):
                 value = change.get("value", {})
@@ -119,8 +162,24 @@ async def receive_whatsapp_message(request: Request):
                     if msg_type == "text":
                         user_text = msg.get("text", {}).get("body", "").strip()
                         if user_text and sender:
-                            verdict_reply = analyze_scam_text(user_text)
-                            send_whatsapp_reply(sender, verdict_reply)
+                            pending_messages[sender] = {"text": user_text, "ts": time.time()}
+                            send_language_buttons(sender)
+
+                    elif msg_type == "interactive":
+                        button_id = msg.get("interactive", {}).get("button_reply", {}).get("id", "")
+                        if button_id.startswith("lang_") and sender:
+                            chosen_lang = button_id.replace("lang_", "")
+                            saved_entry = pending_messages.pop(sender, None)
+
+                            if saved_entry and (time.time() - saved_entry["ts"] <= 300):
+                                verdict_reply = analyze_scam_text(saved_entry["text"], target_lang=chosen_lang)
+                                send_whatsapp_reply(sender, verdict_reply)
+                            else:
+                                send_whatsapp_reply(
+                                    sender,
+                                    "*ScamShield AI:* That session expired. Please forward the message again to analyze it."
+                                )
+
                     elif sender:
                         send_whatsapp_reply(
                             sender,
