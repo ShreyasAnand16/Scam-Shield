@@ -87,14 +87,24 @@ def send_language_buttons(recipient_number: str):
         "type": "interactive",
         "interactive": {
             "type": "button",
+            "header": {
+                "type": "text",
+                "text": "ScamShield AI"
+            },
             "body": {
-                "text": "ScamShield AI: Choose your preferred language for the security report:"
+                "text": (
+                    "Got your message! Which language would you like me to explain this in?\n\n"
+                    "எந்த மொழியில் விளக்க வேண்டும்? | आप किस भाषा में समझना चाहते हैं?"
+                )
+            },
+            "footer": {
+                "text": "Your messages are never saved"
             },
             "action": {
                 "buttons": [
                     {"type": "reply", "reply": {"id": "lang_English", "title": "English"}},
-                    {"type": "reply", "reply": {"id": "lang_Tamil", "title": "தமிழ் (Tamil)"}},
-                    {"type": "reply", "reply": {"id": "lang_Hindi", "title": "हिंदी (Hindi)"}}
+                    {"type": "reply", "reply": {"id": "lang_Tamil", "title": "தமிழ்"}},
+                    {"type": "reply", "reply": {"id": "lang_Hindi", "title": "हिंदी"}}
                 ]
             }
         }
@@ -102,6 +112,7 @@ def send_language_buttons(recipient_number: str):
 
     response = requests.post(url, headers=headers, json=payload, timeout=15)
     print(f"META BUTTONS STATUS: {response.status_code} {response.text}")
+
 
 # send the final text report back to the user via Meta's Graph API
 def send_whatsapp_reply(recipient_number: str, reply_text: str):
