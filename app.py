@@ -1,17 +1,18 @@
+import io
+import re
+from datetime import datetime
 import streamlit as st
 from groq import Groq
 from PIL import Image
 import pytesseract
 from gtts import gTTS
-import io
-import re
-from datetime import datetime
 
 st.set_page_config(
     page_title="ScamShield AI — Cyber-Safety Assistant",
     layout="wide"
 )
 
+# custom styling for the top banner and verdict cards
 st.markdown("""
     <style>
     .main-header {
@@ -58,6 +59,7 @@ if "GROQ_API_KEY" not in st.secrets:
 
 client = Groq(api_key=st.secrets["GROQ_API_KEY"])
 
+# pick the best available chat model on groq so it doesn't break if a model gets deprecated
 def get_best_model(groq_client):
     try:
         available_models = [m.id for m in groq_client.models.list().data]
@@ -83,6 +85,7 @@ col1, col2 = st.columns([1.15, 1], gap="large")
 with col1:
     st.subheader("1. Paste Message or Upload Screenshot")
 
+    # sample buttons for quick testing during demo
     b1, b2, b3, b4 = st.columns(4)
     if b1.button("Electricity Scam", use_container_width=True):
         st.session_state.msg_input = (
@@ -130,6 +133,7 @@ with col2:
 
     if analyze_btn:
         extracted_ocr = ""
+        # read text from uploaded screenshot in memory without saving to disk
         if uploaded_img is not None:
             try:
                 img_bytes = io.BytesIO(uploaded_img.read())
@@ -150,6 +154,7 @@ with col2:
                 current_date = datetime.now().strftime("%B %d, %Y")
                 model_name = get_best_model(client)
 
+                # prompt includes rules so real bank app reminders aren't flagged as scams
                 prompt = f"""You are ScamShield AI, an expert cyber-safety assistant protecting Indian families and senior citizens.
 Today's date is {current_date}.
 
@@ -191,6 +196,7 @@ Recommended Next Steps:
                     )
                     report = completion.choices[0].message.content.strip()
 
+                    # pull out the numerical score from the model's reply
                     score_match = re.search(r"Threat Score:\s*(\d+)", report, re.IGNORECASE)
                     score = int(score_match.group(1)) if score_match else 50
                     score = max(0, min(100, score))
@@ -222,19 +228,8 @@ Recommended Next Steps:
                     if score >= 70:
                         st.error("**Emergency Cyber Fraud Helpline:** Dial **1930** immediately or report at **cybercrime.gov.in**")
 
+                    # strip markdown characters and generate spoken audio in RAM
                     clean_speech = re.sub(r"[#*`_>-]", "", report)
                     lang_map = {"English": ("en", "co.in"), "Tamil": ("ta", "com"), "Hindi": ("hi", "co.in")}
                     gtts_lang, gtts_tld = lang_map.get(target_lang, ("en", "co.in"))
 
-                    tts = gTTS(text=clean_speech, lang=gtts_lang, tld=gtts_tld)
-                    audio_fp = io.BytesIO()
-                    tts.write_to_fp(audio_fp)
-                    audio_fp.seek(0)
-
-                    st.markdown(f"**Listen Aloud ({target_lang}):**")
-                    st.audio(audio_fp, format="audio/mp3")
-
-                except Exception as api_err:
-                    st.error(f"AI Analysis Error: {api_err}")
-
-st.markdown("---")
