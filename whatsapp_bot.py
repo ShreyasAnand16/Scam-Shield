@@ -70,7 +70,8 @@ Reply in this exact structure (translate the labels naturally into {target_lang}
         temperature=0.2,
         max_tokens=380
     )
-    return completion.choices.message.content.strip()
+    return completion.choices[0].message.content.strip()
+
 
 
 # send 3 interactive reply buttons so the user can choose their language in 1 tap
